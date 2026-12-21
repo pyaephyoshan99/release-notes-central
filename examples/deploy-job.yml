@@ -1,0 +1,29 @@
+# EXAMPLE: the repository's own deploy workflow, with the release-notes job added at the end.
+# Copy only the `release-notes` job into the real deploy workflow, after the production deploy.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [production, staging]
+        default: production
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "The repository's real deploy steps go here."
+
+  # ---- Copy this job ----
+  release-notes:
+    needs: deploy                      # the job that deploys to production
+    if: success()
+    permissions:
+      contents: write                  # move the prod-deployed tag
+      pull-requests: read              # read the merged PRs and their Asana links
+    uses: pyaephyoshan99/release-notes-central/.github/workflows/release-notes.yml@main
+    with:
+      environment: ${{ inputs.environment }}   # in a production-only workflow: production
+    secrets: inherit

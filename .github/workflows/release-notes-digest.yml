@@ -1,0 +1,51 @@
+# Reusable: the release notes digest, one Slack message with everything released since the
+# last one. Use it with RELEASE_NOTES_MODE=digest in the repositories: their deploys then only
+# move tasks to "Released - Prd Deployed", and this posts every task waiting there that has
+# not been posted yet (no release-noted tag), then tags them.
+# It reads Asana only, so call it from ONE repository: one digest for all of them.
+# See examples/release-notes-digest.yml for the caller, which holds the schedule.
+name: Release notes digest
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: "post: send the digest. dry-run: print it only. init: mark the tasks in Released as posted, post nothing."
+        type: string
+        required: false
+        default: post
+
+permissions:
+  contents: read
+
+jobs:
+  digest:
+    concurrency:
+      group: release-notes-digest
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - id: bot
+        uses: pyaephyoshan99/release-notes-central@main
+
+      - name: Post the digest to Slack
+        env:
+          BOT: ${{ steps.bot.outputs.dir }}/release_notes.py
+          ASANA_TOKEN: ${{ secrets.ASANA_TOKEN }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          ASANA_PROJECTS: ${{ vars.ASANA_PROJECTS }}
+          RELEASE_NOTES_CHANNEL: ${{ vars.RELEASE_NOTES_CHANNEL }}
+          RELEASE_NOTES_ALERT_CHANNEL: ${{ vars.RELEASE_NOTES_ALERT_CHANNEL }}
+          RELEASED_SECTION_NAME: ${{ vars.RELEASED_SECTION_NAME }}
+          POSTED_TAG_NAME: ${{ vars.POSTED_TAG_NAME }}
+          ANNOUNCE_PARTIAL: ${{ vars.ANNOUNCE_PARTIAL }}
+          PARTIAL_TAG_NAME: ${{ vars.PARTIAL_TAG_NAME }}
+          TIMEZONE: ${{ vars.TIMEZONE }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          case "$MODE" in
+            dry-run) python "$BOT" --digest --dry-run ;;
+            init)    python "$BOT" --digest --init ;;
+            *)       python "$BOT" --digest ;;
+          esac

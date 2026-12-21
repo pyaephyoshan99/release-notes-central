@@ -1,0 +1,15 @@
+# Add as .github/workflows/release-notes-pr.yml in each repository.
+# Suggests the Asana task in each new pull request (needs the secret ANTHROPIC_API_KEY).
+name: Release notes PR suggestion
+
+on:
+  pull_request:
+    types: [opened, reopened, edited, ready_for_review]
+
+jobs:
+  suggest:
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: pyaephyoshan99/release-notes-central/.github/workflows/release-notes-pr.yml@main
+    secrets: inherit

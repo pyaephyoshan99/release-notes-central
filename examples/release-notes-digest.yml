@@ -1,0 +1,24 @@
+# Add as .github/workflows/release-notes-digest.yml in ONE repository only (one digest for all).
+# Cron times are in UTC: "10 15 * * *" = every day 22:10 in Bangkok (UTC+7).
+# GitHub may start a scheduled run some minutes late, and runs schedules from main only.
+name: Release notes digest
+
+on:
+  schedule:
+    - cron: "10 15 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "post: send the digest now. dry-run: print it only. init: mark the tasks in Released as posted, post nothing."
+        type: choice
+        options: [post, dry-run, init]
+        default: post
+
+jobs:
+  digest:
+    permissions:
+      contents: read
+    uses: pyaephyoshan99/release-notes-central/.github/workflows/release-notes-digest.yml@main
+    with:
+      mode: ${{ inputs.mode || 'post' }}
+    secrets: inherit

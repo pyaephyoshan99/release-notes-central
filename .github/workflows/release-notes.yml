@@ -1,0 +1,124 @@
+# Reusable: release notes after a production deploy. Other repositories call it; it runs with
+# THEIR repository, secrets (secrets: inherit) and variables (vars), and this repository's code.
+#
+# After a successful production deploy: find the Asana tasks linked in the pull requests
+# that reached production, post one grouped message to Slack, then move those tasks to
+# "Released - Prd Deployed" and tag them release-noted (so a task is never posted twice).
+#
+# The git tag prod-deployed (in the calling repository) remembers the last production commit
+# announced. If a run fails (Slack down, bad token), the tag is not moved, so the next deploy
+# announces both.
+#
+# With RELEASE_NOTES_MODE=digest, a deploy only moves its tasks to "Released - Prd Deployed"
+# and posts nothing; release-notes-digest.yml posts them on a schedule.
+# See examples/ for the files a repository adds to call it.
+name: Release notes
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        description: The commit that was deployed. Default is the commit the caller ran on.
+        type: string
+        required: false
+      environment:
+        description: Where it was deployed. Release notes are posted for production only.
+        type: string
+        required: false
+        default: production
+      mode:
+        description: "post: normal run. dry-run: print only, change nothing. init: set the starting commit, post nothing."
+        type: string
+        required: false
+        default: post
+
+permissions:
+  contents: write        # move the prod-deployed tag
+  pull-requests: read    # read the merged PRs and their Asana links
+
+jobs:
+  release-notes:
+    # When the caller runs on deployment_status, only successful deploys count.
+    if: github.event_name != 'deployment_status' || github.event.deployment_status.state == 'success'
+    # One run at a time per repository, in deploy order, so two deploys never race to move the
+    # tag. Live production runs have their own group, so a staging deploy or a dry run never
+    # replaces a production run waiting its turn.
+    concurrency:
+      group: release-notes-${{ github.repository }}-${{ (inputs.mode != 'dry-run' && ((inputs.environment || github.event.deployment_status.environment || 'production') == 'production' || (inputs.environment || github.event.deployment_status.environment) == vars.PRODUCTION_ENVIRONMENT)) && 'production' || 'preview' }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The calling repository, with its history and tags.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Work out what was deployed, and where
+        id: deploy
+        env:
+          EVENT: ${{ github.event_name }}
+          DEPLOYMENT_SHA: ${{ github.event.deployment.sha }}
+          DEPLOYMENT_ENV: ${{ github.event.deployment.environment }}
+          INPUT_SHA: ${{ inputs.sha }}
+          INPUT_ENV: ${{ inputs.environment }}
+          PRODUCTION_ENVIRONMENT: ${{ vars.PRODUCTION_ENVIRONMENT || 'production' }}
+        run: |
+          if [ "$EVENT" = "deployment_status" ]; then
+            sha="$DEPLOYMENT_SHA"; env="$DEPLOYMENT_ENV"
+          else
+            sha="${INPUT_SHA:-$GITHUB_SHA}"; env="${INPUT_ENV:-production}"
+          fi
+          sha=$(git rev-parse --verify "$sha^{commit}")
+          # The repository's production environment may be called "Production", "prod"...
+          if [ "$(echo "$env" | tr '[:upper:]' '[:lower:]')" = "$(echo "$PRODUCTION_ENVIRONMENT" | tr '[:upper:]' '[:lower:]')" ] \
+             || [ "$(echo "$env" | tr '[:upper:]' '[:lower:]')" = "production" ]; then
+            env=production
+          fi
+          echo "Deployed ${sha:0:7} to ${env:-unknown}."
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "env=$env" >> "$GITHUB_OUTPUT"
+
+      # The bot itself, from this central repository (keep the ref the same as the callers').
+      - id: bot
+        uses: pyaephyoshan99/release-notes-central@main
+
+      - name: Post to Slack and update Asana
+        env:
+          BOT: ${{ steps.bot.outputs.dir }}/release_notes.py
+          GITHUB_TOKEN: ${{ github.token }}
+          ASANA_TOKEN: ${{ secrets.ASANA_TOKEN }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # set: PRs without a link are matched by AI
+          DEPLOY_ENV: ${{ steps.deploy.outputs.env }}
+          DEPLOYED_SHA: ${{ steps.deploy.outputs.sha }}
+          ASANA_PROJECTS: ${{ vars.ASANA_PROJECTS }}
+          RELEASE_NOTES_CHANNEL: ${{ vars.RELEASE_NOTES_CHANNEL }}
+          RELEASE_NOTES_ALERT_CHANNEL: ${{ vars.RELEASE_NOTES_ALERT_CHANNEL }}
+          MOVE_TASKS: ${{ vars.MOVE_TASKS || 'true' }}
+          AI_MATCHING: ${{ vars.AI_MATCHING }}                 # false: turn AI matching off
+          AI_MIN_CONFIDENCE: ${{ vars.AI_MIN_CONFIDENCE }}     # high (default), medium or low
+          RELEASE_NOTES_MODE: ${{ vars.RELEASE_NOTES_MODE }}   # digest: move tasks now, post in the digest
+          INCLUDE_OTHER_CHANGES: ${{ vars.INCLUDE_OTHER_CHANGES }}
+          ALERT_UNMATCHED: ${{ vars.ALERT_UNMATCHED }}         # false: no alert for deployed PRs without a task
+          ANNOUNCE_PARTIAL: ${{ vars.ANNOUNCE_PARTIAL }}       # false: don't list "Partly live" pieces in Slack
+          PARTIAL_TAG_NAME: ${{ vars.PARTIAL_TAG_NAME }}
+          RELEASED_SECTION_NAME: ${{ vars.RELEASED_SECTION_NAME }}
+          POSTED_TAG_NAME: ${{ vars.POSTED_TAG_NAME }}
+          TIMEZONE: ${{ vars.TIMEZONE }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          # Exit code 2 means GitHub answered and the tag does not exist. Any other failure (network,
+          # permissions) is NOT "first deploy": the normal run below then fails and alerts.
+          tag_rc=0
+          git ls-remote --exit-code --tags origin prod-deployed >/dev/null || tag_rc=$?
+          if [ "$MODE" = "dry-run" ]; then
+            python "$BOT" --dry-run
+          elif [ "$MODE" = "init" ]; then
+            python "$BOT" --init
+          elif [ "$DEPLOY_ENV" = "production" ] && [ "$tag_rc" -eq 2 ]; then
+            # First production deploy with the bot: remember this commit, post nothing.
+            python "$BOT" --init
+          else
+            python "$BOT"
+          fi

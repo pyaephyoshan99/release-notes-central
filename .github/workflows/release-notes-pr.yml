@@ -1,0 +1,47 @@
+# Reusable: suggest each pull request's Asana task when it is opened, so the author confirms it
+# before merging (needs the secret ANTHROPIC_API_KEY in the calling repository).
+#
+# A PR opened without an Asana link gets the AI's suggestion written into its description.
+# The author keeps it, replaces the link, writes "Asana: none" (no task), or adds "(part)".
+# It never changes a link or "Asana: none" written by a person, never fails the PR's checks,
+# and does nothing for PRs from forks (they get no secrets).
+# See examples/release-notes-pr.yml for the file a repository adds to call it.
+name: Release notes PR suggestion
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  pull-requests: write   # write the suggestion into the PR description
+
+jobs:
+  suggest:
+    # Forks get no secrets. Edits by the bot itself do not start the caller again.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    concurrency:
+      group: release-notes-pr-${{ github.repository }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The bot comes from this central repository, never from the PR's own changes.
+      - id: bot
+        uses: pyaephyoshan99/release-notes-central@main
+
+      - name: Suggest the Asana task
+        env:
+          BOT: ${{ steps.bot.outputs.dir }}/release_notes.py
+          GITHUB_TOKEN: ${{ github.token }}
+          ASANA_TOKEN: ${{ secrets.ASANA_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ASANA_PROJECTS: ${{ vars.ASANA_PROJECTS }}
+          AI_MATCHING: ${{ vars.AI_MATCHING }}
+          AI_MIN_CONFIDENCE: ${{ vars.AI_MIN_CONFIDENCE }}
+          RELEASED_SECTION_NAME: ${{ vars.RELEASED_SECTION_NAME }}
+          POSTED_TAG_NAME: ${{ vars.POSTED_TAG_NAME }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_ACTION: ${{ github.event.action }}
+          # Set when an edit changed the title: then the AI is asked again.
+          PR_TITLE_CHANGED: ${{ github.event.changes.title.from != null }}
+        run: python "$BOT" --suggest "$PR_NUMBER"

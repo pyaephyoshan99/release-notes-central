@@ -1,0 +1,37 @@
+# Add as .github/workflows/release-notes.yml in each repository.
+# Lets you run the release notes by hand (Actions > Release notes > Run workflow): dry-run to
+# preview, init to set the starting commit. Also runs by itself when a deploy tool that reports
+# to GitHub (Vercel, Netlify, Azure...) finishes a deployment, and can be started by an outside
+# deploy with `gh workflow run release-notes.yml -f sha=<commit>`.
+name: Release notes
+
+on:
+  deployment_status:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: The commit that was deployed to production (empty = the branch you run this on)
+        type: string
+        required: false
+      environment:
+        description: Where it was deployed. Release notes are posted for production only.
+        type: string
+        required: false
+        default: production
+      mode:
+        description: "post: normal run. dry-run: print only, change nothing. init: set the starting commit, post nothing."
+        type: choice
+        options: [post, dry-run, init]
+        default: post
+
+jobs:
+  release-notes:
+    permissions:
+      contents: write
+      pull-requests: read
+    uses: pyaephyoshan99/release-notes-central/.github/workflows/release-notes.yml@main
+    with:
+      sha: ${{ inputs.sha }}
+      environment: ${{ inputs.environment }}   # empty on deployment_status: the deployment's own is used
+      mode: ${{ inputs.mode || 'post' }}
+    secrets: inherit

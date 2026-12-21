@@ -1,0 +1,22 @@
+# Sets up the release notes bot for the reusable workflows in this repository: Python, its
+# libraries, and the path of release_notes.py. A composite action, so GitHub downloads this
+# repository's files for the job even when it is private (Settings > Actions > General >
+# Access must allow the other repositories).
+name: Release notes bot setup
+description: Install Python and the release notes bot's libraries; output the bot's folder.
+outputs:
+  dir:
+    description: Folder that holds release_notes.py
+    value: ${{ steps.path.outputs.dir }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Install the bot's libraries
+      shell: bash
+      run: pip install --quiet -r "$GITHUB_ACTION_PATH/tools/release-notes/requirements.txt"
+    - id: path
+      shell: bash
+      run: echo "dir=$GITHUB_ACTION_PATH/tools/release-notes" >> "$GITHUB_OUTPUT"
