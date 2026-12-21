@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-import release_notes
+import release_notes.formatting
 from fakes import SPRINTS, FakeAsana, FakeGitHub, FakeSlack, link, pr, task
 from release_notes import ReleaseNotesError, split_notes
 from test_digest import DIGEST, digest
@@ -38,7 +38,7 @@ def test_a_short_message_is_not_split() -> None:
 
 
 def test_a_long_deploy_message_is_sent_in_numbered_parts(monkeypatch) -> None:
-    monkeypatch.setattr(release_notes, "MAX_MESSAGE_CHARS", 1500)
+    monkeypatch.setattr(release_notes.formatting, "MAX_MESSAGE_CHARS", 1500)
     github, asana = many()
     slack = FakeSlack()
 
@@ -50,7 +50,7 @@ def test_a_long_deploy_message_is_sent_in_numbered_parts(monkeypatch) -> None:
 
 
 def test_if_a_later_part_fails_the_posted_tasks_are_updated_and_the_marker_stays(monkeypatch) -> None:
-    monkeypatch.setattr(release_notes, "MAX_MESSAGE_CHARS", 1500)
+    monkeypatch.setattr(release_notes.formatting, "MAX_MESSAGE_CHARS", 1500)
     github, asana = many()
     slack = FakeSlack(fail_after=1)
 
@@ -67,7 +67,7 @@ def test_if_a_later_part_fails_the_posted_tasks_are_updated_and_the_marker_stays
 
 
 def test_a_long_digest_tags_each_part_after_it_is_posted(monkeypatch) -> None:
-    monkeypatch.setattr(release_notes, "MAX_MESSAGE_CHARS", 1500)
+    monkeypatch.setattr(release_notes.formatting, "MAX_MESSAGE_CHARS", 1500)
     asana = FakeAsana(*TASKS)
     asana.in_section["sec-sprints-released"] = [t.gid for t in TASKS]
 

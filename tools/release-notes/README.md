@@ -18,7 +18,7 @@ Support Centres
 
 ## How it works
 
-The workflow [`release-notes.yml`](../../.github/workflows/release-notes.yml) runs `release_notes.py` after a production deploy.
+The workflow [`release-notes.yml`](../../.github/workflows/release-notes.yml) runs the `release_notes` package after a production deploy.
 It can be started in three ways; each repository uses the one that matches how it deploys:
 
 | How the repository deploys | How the workflow starts |
@@ -51,7 +51,7 @@ Instead of one Slack message per deploy, you can send one message a week (Thursd
 
 1. In **every repository** that deploys, set the variable `RELEASE_NOTES_MODE=digest`.
    A production deploy then only moves its tasks to "Released - Prd Deployed" in Asana. Nothing is posted.
-2. In **one repository** (this one, or a small central one), add [`release-notes-digest.yml`](../../.github/workflows/release-notes-digest.yml) and `release_notes.py`, with the secrets `ASANA_TOKEN` and `SLACK_BOT_TOKEN` and the variables `ASANA_PROJECTS` and `RELEASE_NOTES_CHANNEL`.
+2. In **one repository** (this one, or a small central one), add the caller [`examples/release-notes-digest.yml`](../../examples/release-notes-digest.yml), with the secrets `ASANA_TOKEN` and `SLACK_BOT_TOKEN` and the variables `ASANA_PROJECTS` and `RELEASE_NOTES_CHANNEL`.
    On schedule it posts every task in the Released sections that is not tagged `release-noted` yet, in one message, then tags them.
 3. **Once, before the first digest:** run the digest workflow by hand with mode `init`. It tags the tasks already sitting in the Released sections, without posting them, so the first digest does not post old work.
 
@@ -118,16 +118,29 @@ It needs the same Asana and Anthropic secrets, and `pull-requests: write` (set i
 
 ## Use it in another repository
 
-Copy two files, at the same paths:
+The repository calls this central one; it needs no copy of the code. See
+[Adding a repository](../../README.md#adding-a-repository) in the main README, and
+[`examples/`](../../examples) for the files to copy.
+Optional: `.github/pull_request_template.md` for the "Asana:" line.
 
-- `.github/workflows/release-notes.yml`
-- `tools/release-notes/release_notes.py`
+## Code layout
 
-Optional: `.github/workflows/release-notes-pr.yml` to suggest the task on each new PR, and `.github/pull_request_template.md` for the "Asana:" line.
-
-Then connect it to the deploy (the table above), add the secrets and variables below, and invite the bot to the channels.
-The setup guide PDF has the steps for each kind of deploy.
-Everything else in this folder (tests, `.env.example`, requirements) is only for working on the bot.
+```
+release_notes/
+  cli.py          command line: main()
+  deploy.py       after a production deploy: post, then update Asana and the git tag
+  digest.py       digest mode: one message for everything waiting in Released
+  suggest.py      on a new pull request: write the suggested Asana task into it
+  formatting.py   grouping by project, writing the Slack message, splitting long ones
+  links.py        reading Asana links, "(part)" and tick boxes from PR text
+  models.py       PullRequest, AsanaTask, AiMatch and the other data classes
+  config.py       settings from environment variables and .env
+  errors.py       ReleaseNotesError
+  clients/        http.py (retries), github.py, asana.py, slack.py
+  ai/             prompts.py (what Claude is asked), matcher.py (API client),
+                  linking.py (using the matches: candidates, earlier parts, comments)
+tests/            pytest, with fake GitHub, Asana, Slack and Claude in fakes.py
+```
 
 ## Run it on your laptop
 
@@ -138,8 +151,9 @@ pip install -r requirements-dev.txt
 cp .env.example .env              # then fill it in; never commit it
 pytest                            # the tests need no tokens and no network
 
-python release_notes.py --dry-run          # what the next deploy would post; changes nothing
-python release_notes.py --init             # set prod-deployed to DEPLOYED_SHA, post nothing
+python -m release_notes --dry-run          # what the next deploy would post; changes nothing
+python -m release_notes --init             # set prod-deployed to DEPLOYED_SHA, post nothing
+python -m release_notes --suggest 42       # print the suggestion for PR #42 (with --dry-run)
 ```
 
 ## Settings

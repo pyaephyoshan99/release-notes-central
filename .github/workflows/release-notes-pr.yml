@@ -31,7 +31,7 @@ jobs:
 
       - name: Suggest the Asana task
         env:
-          BOT: ${{ steps.bot.outputs.dir }}/release_notes.py
+          PYTHONPATH: ${{ steps.bot.outputs.dir }}   # where the release_notes package is
           GITHUB_TOKEN: ${{ github.token }}
           ASANA_TOKEN: ${{ secrets.ASANA_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -44,4 +44,4 @@ jobs:
           PR_ACTION: ${{ github.event.action }}
           # Set when an edit changed the title: then the AI is asked again.
           PR_TITLE_CHANGED: ${{ github.event.changes.title.from != null }}
-        run: python "$BOT" --suggest "$PR_NUMBER"
+        run: python -m release_notes --suggest "$PR_NUMBER"
