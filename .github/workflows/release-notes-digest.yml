@@ -31,7 +31,7 @@ jobs:
 
       - name: Post the digest to Slack
         env:
-          BOT: ${{ steps.bot.outputs.dir }}/release_notes.py
+          PYTHONPATH: ${{ steps.bot.outputs.dir }}   # where the release_notes package is
           ASANA_TOKEN: ${{ secrets.ASANA_TOKEN }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           ASANA_PROJECTS: ${{ vars.ASANA_PROJECTS }}
@@ -45,7 +45,7 @@ jobs:
           MODE: ${{ inputs.mode }}
         run: |
           case "$MODE" in
-            dry-run) python "$BOT" --digest --dry-run ;;
-            init)    python "$BOT" --digest --init ;;
-            *)       python "$BOT" --digest ;;
+            dry-run) python -m release_notes --digest --dry-run ;;
+            init)    python -m release_notes --digest --init ;;
+            *)       python -m release_notes --digest ;;
           esac

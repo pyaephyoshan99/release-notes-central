@@ -85,7 +85,7 @@ jobs:
 
       - name: Post to Slack and update Asana
         env:
-          BOT: ${{ steps.bot.outputs.dir }}/release_notes.py
+          PYTHONPATH: ${{ steps.bot.outputs.dir }}   # where the release_notes package is
           GITHUB_TOKEN: ${{ github.token }}
           ASANA_TOKEN: ${{ secrets.ASANA_TOKEN }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
@@ -113,12 +113,12 @@ jobs:
           tag_rc=0
           git ls-remote --exit-code --tags origin prod-deployed >/dev/null || tag_rc=$?
           if [ "$MODE" = "dry-run" ]; then
-            python "$BOT" --dry-run
+            python -m release_notes --dry-run
           elif [ "$MODE" = "init" ]; then
-            python "$BOT" --init
+            python -m release_notes --init
           elif [ "$DEPLOY_ENV" = "production" ] && [ "$tag_rc" -eq 2 ]; then
             # First production deploy with the bot: remember this commit, post nothing.
-            python "$BOT" --init
+            python -m release_notes --init
           else
-            python "$BOT"
+            python -m release_notes
           fi

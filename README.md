@@ -11,7 +11,7 @@ Details: [tools/release-notes/README.md](tools/release-notes/README.md).
 
 | File | What it is |
 |---|---|
-| `tools/release-notes/release_notes.py` | The bot (with its tests in `tests/`) |
+| `tools/release-notes/release_notes/` | The bot, a Python package (layout in [its README](tools/release-notes/README.md#code-layout)); tests in `tests/` |
 | `action.yml` | Installs Python and the bot's libraries for a run |
 | `.github/workflows/release-notes.yml` | Reusable: release notes after a production deploy |
 | `.github/workflows/release-notes-pr.yml` | Reusable: suggest the Asana task on a new pull request |
@@ -50,7 +50,7 @@ variables, and **this repository's** code.
 4. First run: Actions > Release notes > Run workflow with mode `dry-run` to preview, then
    the first production deploy sets the starting point (it posts nothing that time).
 
-The repository needs **no** copy of `release_notes.py`, and no Python.
+The repository needs **no** copy of the bot's code, and no Python.
 
 ## Changing the bot
 
