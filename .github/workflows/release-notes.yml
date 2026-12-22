@@ -91,7 +91,7 @@ jobs:
 
       # The bot itself, from this central repository (keep the ref the same as the callers').
       - id: bot
-        uses: pyaephyoshan99/release-notes-central@main
+        uses: pyaephyoshan99/release-notes-central@feature/staging-preview
 
       - name: Post to Slack and update Asana
         env:
