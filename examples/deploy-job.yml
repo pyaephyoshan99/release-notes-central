@@ -7,8 +7,8 @@ on:
     inputs:
       environment:
         type: choice
-        options: [production, staging]
-        default: production
+        options: [prd, stg]            # names from RELEASE_NOTES_ENVIRONMENTS
+        default: prd
 
 jobs:
   deploy:
@@ -18,12 +18,12 @@ jobs:
 
   # ---- Copy this job ----
   release-notes:
-    needs: deploy                      # the job that deploys to production
+    needs: deploy                      # the job that deploys
     if: success()
     permissions:
-      contents: write                  # move the prod-deployed tag
+      contents: write                  # move the environment's git tag (prod-deployed...)
       pull-requests: read              # read the merged PRs and their Asana links
     uses: pyaephyoshan99/release-notes-central/.github/workflows/release-notes.yml@main
     with:
-      environment: ${{ inputs.environment }}   # in a production-only workflow: production
+      environment: ${{ inputs.environment }}   # prd, stg... (a production-only workflow: production)
     secrets: inherit

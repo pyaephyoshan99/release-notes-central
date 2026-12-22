@@ -48,6 +48,7 @@ Where things are:
     links.py        reading Asana links, "(part)" and tick boxes from PR text
     models.py       pull requests, Asana tasks, AI matches
     config.py       settings (environment variables, .env)
+    environments.py RELEASE_NOTES_ENVIRONMENTS: stg, prd... and what each deploy does
     errors.py       ReleaseNotesError
     clients/        GitHub, Asana and Slack APIs (http.py: retries)
     ai/             Claude: prompts.py, matcher.py (API client), linking.py (using matches)

@@ -39,11 +39,32 @@ Then:
 Rules:
 
 - **A task is announced once.** The `release-noted` tag on the task is the record, added right after each message is posted. If adding the tag fails, the run alerts, and that task may be posted again. Long release notes are split into several messages, between tasks.
-- **Production only.** A deploy to staging or any other environment posts nothing.
+- **Production only, unless listed.** A deploy to any environment other than production posts nothing, unless `RELEASE_NOTES_ENVIRONMENTS` lists it (see Environments below).
 - **Rollbacks and redeploys post nothing**: the deployed commit is older than `prod-deployed`, or the same commit.
 - **A failed Slack post changes nothing**, so the next deploy tries again. Failures go to `RELEASE_NOTES_ALERT_CHANNEL`.
 - **Passing network problems are retried.** Reads from GitHub and Asana are tried up to 4 times when the connection drops, times out, or the service answers 429, 500, 502, 503 or 504. A write whose answer was lost (a comment, a moved tag) is not sent again, since it may have worked. If it still fails, the run stops with "Could not reach GitHub/Asana" and alerts: re-run the failed job.
-- **The first production deploy sets it up.** With no `prod-deployed` tag yet, it records that commit and posts nothing. To announce from an earlier point, run the workflow by hand once with mode `init` and the current production commit, before that deploy.
+- **The first deploy to each environment sets it up.** With no git tag for it yet (`prod-deployed`, `stg-deployed`...), it records that commit and posts nothing. To announce from an earlier point, run the workflow by hand once with mode `init` and the current production commit, before that deploy.
+
+## Environments: staging before production (optional)
+
+Without `RELEASE_NOTES_ENVIRONMENTS`, only production deploys are announced. To announce staging too, list every environment in that one variable, one per line:
+
+```
+prd, production: final
+stg, staging: section=Validation - UAT Stag
+```
+
+Each line is the environment's names (as the deploy workflow passes them in `environment:`, any case), a colon, then its settings separated by `;`. The deploy says where it went, and the line with that name decides what happens:
+
+| Deploy | Posts to | Heading | Moves tasks to | Tags them | Remembers its commit in |
+|---|---|---|---|---|---|
+| `prd` (the `final` line) | `RELEASE_NOTES_CHANNEL` | the date | "Released - Prd Deployed" | `release-noted` | `prod-deployed` |
+| `stg` | its `channel`, else `RELEASE_NOTES_CHANNEL` | "On stg · not in production yet" | its `section` | `stg-noted` | `stg-deployed` |
+| anything else | nothing | | | | |
+
+So a task is announced twice: once when it reaches staging, and again when it reaches production. Staging sends no "no task" alerts, and a piece marked "only part" gets an "on stg" comment.
+
+Settings on a line: `final` (exactly one line: the real release), `section` (required on every other line; the section must exist in each Asana project), `channel`, `tag` (default `<name>-noted`), `marker` (the git tag, default `<name>-deployed`), `label` (default `On <name>`). The final line uses the usual settings (`RELEASED_SECTION_NAME`, `POSTED_TAG_NAME`...) unless it sets its own. A mistake in the list (no `final`, a missing `section`, an unknown setting) stops the run with a message saying which line.
 
 ## Weekly digest: many repositories, one message
 
@@ -166,6 +187,7 @@ python -m release_notes --suggest 42       # print the suggestion for PR #42 (wi
 | `RELEASE_NOTES_CHANNEL` | variable | Slack channel ID (starts with `C`). Start with the test channel |
 | `RELEASE_NOTES_ALERT_CHANNEL` | variable | Slack channel ID for failure alerts |
 | `PRODUCTION_ENVIRONMENT` | variable | The name of the production environment, if not `production` (for example `prod`). Case does not matter |
+| `RELEASE_NOTES_ENVIRONMENTS` | variable | Optional. The environments a deploy announces, one per line, such as `prd, production: final` and `stg, staging: section=Validation - UAT Stag`. Unset: production only. See Environments below |
 | `ANTHROPIC_API_KEY` | secret | Optional. Turns on AI matching of PRs without an Asana link. From the Claude Console (API keys) |
 | `AI_MIN_CONFIDENCE` | variable | `high` (default), `medium` or `low`: the lowest AI confidence that links a PR |
 | `AI_MATCHING` | variable | `false` turns AI matching off without removing the key |
