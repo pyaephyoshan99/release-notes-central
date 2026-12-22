@@ -50,15 +50,22 @@ def group_tasks(tasks: list[AsanaTask], projects: list[tuple[str, str]]) -> Grou
     return [(names[gid], ts) for gid, ts in groups.items() if ts]
 
 
+# Shown after the heading of a deploy to an earlier stage, so nobody reads it as released.
+STAGE_NOTE = "not in production yet"
+
+
 def format_notes(
     groups: Groups,
     other_prs: list[PullRequest],
     when: datetime,
     partly: Iterable[PartlyLive] = (),
     part: str = "",
+    label: str = "",
 ) -> str:
-    """The Slack message: date heading, then numbered task titles linked to Asana."""
-    lines = [f"*{when.day} {when:%b}*{part}"]
+    """The Slack message: date heading, then numbered task titles linked to Asana.
+    A deploy to an earlier stage (such as stg) says so in its heading: its label."""
+    date = f"{when.day} {when:%b}"
+    lines = [f"*{label} {date}*{part} · {STAGE_NOTE}" if label else f"*{date}*{part}"]
     for project, tasks in groups:
         lines += ["", f"*{slack_escape(project)}*"]
         lines += [f"{i}. {slack_link(t.url, t.name)}" for i, t in enumerate(tasks, 1)]
@@ -81,10 +88,15 @@ def format_notes(
 
 
 def format_plain(
-    groups: Groups, other_prs: list[PullRequest], when: datetime, partly: Iterable[PartlyLive] = ()
+    groups: Groups,
+    other_prs: list[PullRequest],
+    when: datetime,
+    partly: Iterable[PartlyLive] = (),
+    label: str = "",
 ) -> str:
     """The same message as plain text, for dry runs and logs."""
-    lines = [f"{when.day} {when:%b}"]
+    date = f"{when.day} {when:%b}"
+    lines = [f"{label} {date} · {STAGE_NOTE}" if label else date]
     for project, tasks in groups:
         lines += ["", project] + [f"{i}. {t.name}\n   {t.url}" for i, t in enumerate(tasks, 1)]
     partly = list(partly)
@@ -110,13 +122,14 @@ class Batch:
     groups: Groups
     other_prs: list[PullRequest]
     partly: list[PartlyLive]
+    label: str = ""
 
     @property
     def tasks(self) -> list[AsanaTask]:
         return [t for _, ts in self.groups for t in ts]
 
     def text(self, when: datetime, part: str = "") -> str:
-        return format_notes(self.groups, self.other_prs, when, self.partly, part)
+        return format_notes(self.groups, self.other_prs, when, self.partly, part, self.label)
 
 
 def split_notes(
@@ -125,15 +138,17 @@ def split_notes(
     partly: list[PartlyLive],
     when: datetime,
     limit: int | None = None,
+    label: str = "",
 ) -> list[Batch]:
     """Split the release notes into messages of at most `limit` characters, between tasks."""
     limit = limit or MAX_MESSAGE_CHARS
     items = [("task", project, t) for project, ts in groups for t in ts]
     items += [("partly", "", p) for p in partly] + [("other", "", pr) for pr in other_prs]
     batches: list[Batch] = []
-    current = Batch([], [], [])
+    current = Batch([], [], [], label)
     for kind, project, item in items:
-        trial = Batch([(n, list(ts)) for n, ts in current.groups], list(current.other_prs), list(current.partly))
+        trial = Batch([(n, list(ts)) for n, ts in current.groups], list(current.other_prs),
+                      list(current.partly), label)
         if kind == "task":
             if trial.groups and trial.groups[-1][0] == project:
                 trial.groups[-1][1].append(item)
@@ -145,7 +160,7 @@ def split_notes(
             trial.other_prs.append(item)
         if len(trial.text(when, " (99/99)")) > limit and (current.groups or current.partly or current.other_prs):
             batches.append(current)
-            current = Batch([], [], [])
+            current = Batch([], [], [], label)
             if kind == "task":
                 current.groups.append((project, [item]))
             elif kind == "partly":

@@ -49,6 +49,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="post every task waiting in the released sections (run on a schedule)")
     ap.add_argument("--suggest", type=int, metavar="PR",
                     help="write the AI's suggested Asana task into this open PR's description")
+    ap.add_argument("--init-if-new", action="store_true",
+                    help="as --init when the environment's git tag does not exist yet (its first "
+                         "deploy with the bot); otherwise a normal run")
     ap.add_argument("--env-file", default=".env", help="local settings file (default: .env)")
     args = ap.parse_args(argv)
 
@@ -66,14 +69,20 @@ def main(argv: list[str] | None = None) -> int:
             if args.init:
                 return run_digest_init(cfg, asana, args.dry_run)
             return run_digest(cfg, asana, slack, datetime.now().astimezone(), args.dry_run)
+        # The settings of the environment deployed to (RELEASE_NOTES_ENVIRONMENTS), if listed.
+        cfg = cfg.for_deploy()
         # --init too: setting the production marker from a staging run would skip production work.
-        reason = skip_reason(cfg.deploy_env)
+        reason = skip_reason(cfg)
         if reason:
             # Before any token is required, so dev and staging need no settings at all.
             print(reason)
             return 0
         github = GitHub(require("GITHUB_TOKEN"), require("GITHUB_REPOSITORY"))
         if args.init:
+            return run_init(cfg, github, args.dry_run)
+        if args.init_if_new and not args.dry_run and not cfg.previous_sha \
+                and github.tag_sha(cfg.marker_tag) is None:
+            # The first deploy to this environment with the bot: remember it, post nothing.
             return run_init(cfg, github, args.dry_run)
         asana = Asana(require("ASANA_TOKEN"))
         return run_deploy(

@@ -38,6 +38,16 @@ variables, and **this repository's** code.
 2. **Variables** (same page > Variables): at least `ASANA_PROJECTS` and
    `RELEASE_NOTES_CHANNEL`; optional ones such as `RELEASE_NOTES_MODE`,
    `RELEASE_NOTES_ALERT_CHANNEL`, `TIMEZONE` (full list in the bot's README).
+   To announce **staging** deploys too, add `RELEASE_NOTES_ENVIRONMENTS`, one line per
+   environment (details in the bot's README):
+
+   ```
+   prd, production: final
+   stg, staging: section=Validation - UAT Stag
+   ```
+
+   A deploy with `environment: stg` then posts its tasks headed "On stg", moves them to
+   "Validation - UAT Stag", and the `prd` deploy announces them again as released.
 3. **Workflow files** in `.github/workflows/`:
 
    | Copy | As | Needed |

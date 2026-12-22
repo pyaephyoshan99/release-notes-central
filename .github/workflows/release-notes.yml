@@ -11,6 +11,15 @@
 #
 # With RELEASE_NOTES_MODE=digest, a deploy only moves its tasks to "Released - Prd Deployed"
 # and posts nothing; release-notes-digest.yml posts them on a schedule.
+#
+# Environments: the variable RELEASE_NOTES_ENVIRONMENTS lists the environments a deploy can
+# announce, one per line, and what each does. For example:
+#   prd, production: final
+#   stg, staging: section=Validation - UAT Stag; channel=C0STG
+# A deploy to stg posts its finished tasks headed "On stg", moves them to its section and tags
+# them stg-noted, from its own git tag stg-deployed; the deploy to prd (final) then announces
+# them as usual. An environment not in the list posts nothing. Without the list, only
+# production is announced (PRODUCTION_ENVIRONMENT names it if it is not "production").
 # See examples/ for the files a repository adds to call it.
 name: Release notes
 
@@ -22,7 +31,7 @@ on:
         type: string
         required: false
       environment:
-        description: Where it was deployed. Release notes are posted for production only.
+        description: Where it was deployed, such as prd or stg. Announced if it is production or in RELEASE_NOTES_ENVIRONMENTS.
         type: string
         required: false
         default: production
@@ -33,18 +42,18 @@ on:
         default: post
 
 permissions:
-  contents: write        # move the prod-deployed tag
+  contents: write        # move the environment's git tag (prod-deployed...)
   pull-requests: read    # read the merged PRs and their Asana links
 
 jobs:
   release-notes:
     # When the caller runs on deployment_status, only successful deploys count.
     if: github.event_name != 'deployment_status' || github.event.deployment_status.state == 'success'
-    # One run at a time per repository, in deploy order, so two deploys never race to move the
-    # tag. Live production runs have their own group, so a staging deploy or a dry run never
-    # replaces a production run waiting its turn.
+    # One run at a time per repository and environment, in deploy order, so two deploys never
+    # race to move a tag. Each environment has its own group (dry runs share one), so no run
+    # ever replaces a run for another environment waiting its turn.
     concurrency:
-      group: release-notes-${{ github.repository }}-${{ (inputs.mode != 'dry-run' && ((inputs.environment || github.event.deployment_status.environment || 'production') == 'production' || (inputs.environment || github.event.deployment_status.environment) == vars.PRODUCTION_ENVIRONMENT)) && 'production' || 'preview' }}
+      group: release-notes-${{ github.repository }}-${{ inputs.mode == 'dry-run' && 'dry-run' || inputs.environment || github.event.deployment_status.environment || 'production' }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -70,9 +79,10 @@ jobs:
             sha="${INPUT_SHA:-$GITHUB_SHA}"; env="${INPUT_ENV:-production}"
           fi
           sha=$(git rev-parse --verify "$sha^{commit}")
-          # The repository's production environment may be called "Production", "prod"...
-          if [ "$(echo "$env" | tr '[:upper:]' '[:lower:]')" = "$(echo "$PRODUCTION_ENVIRONMENT" | tr '[:upper:]' '[:lower:]')" ] \
-             || [ "$(echo "$env" | tr '[:upper:]' '[:lower:]')" = "production" ]; then
+          # Without RELEASE_NOTES_ENVIRONMENTS, production may be called "Production", "prod"...
+          # (with it, the list names every environment, and the name is passed on as it is).
+          lower() { echo "$1" | tr '[:upper:]' '[:lower:]'; }
+          if [ "$(lower "$env")" = "$(lower "$PRODUCTION_ENVIRONMENT")" ] || [ "$(lower "$env")" = "production" ]; then
             env=production
           fi
           echo "Deployed ${sha:0:7} to ${env:-unknown}."
@@ -106,19 +116,15 @@ jobs:
           RELEASED_SECTION_NAME: ${{ vars.RELEASED_SECTION_NAME }}
           POSTED_TAG_NAME: ${{ vars.POSTED_TAG_NAME }}
           TIMEZONE: ${{ vars.TIMEZONE }}
+          RELEASE_NOTES_ENVIRONMENTS: ${{ vars.RELEASE_NOTES_ENVIRONMENTS }}   # stg, prd...: see above
           MODE: ${{ inputs.mode }}
         run: |
-          # Exit code 2 means GitHub answered and the tag does not exist. Any other failure (network,
-          # permissions) is NOT "first deploy": the normal run below then fails and alerts.
-          tag_rc=0
-          git ls-remote --exit-code --tags origin prod-deployed >/dev/null || tag_rc=$?
           if [ "$MODE" = "dry-run" ]; then
             python -m release_notes --dry-run
           elif [ "$MODE" = "init" ]; then
             python -m release_notes --init
-          elif [ "$DEPLOY_ENV" = "production" ] && [ "$tag_rc" -eq 2 ]; then
-            # First production deploy with the bot: remember this commit, post nothing.
-            python -m release_notes --init
           else
-            python -m release_notes
+            # The first deploy to an environment with the bot only records its commit (its git
+            # tag does not exist yet). A failure to check is an error, not a first deploy.
+            python -m release_notes --init-if-new
           fi

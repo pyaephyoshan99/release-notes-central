@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
+from .environments import Environment, find_environment, parse_environments
 from .errors import ReleaseNotesError
 
 
@@ -81,10 +82,15 @@ class Config:
     alert_unmatched: bool = True
     announce_partial: bool = True
     partial_tag: str = "partly-live"
+    # RELEASE_NOTES_ENVIRONMENTS, and for a deploy to a stage before the final one (such as
+    # stg): its name and message heading. Empty stage: the final release (production).
+    environments: tuple[Environment, ...] = ()
+    stage: str = ""
+    label: str = ""
 
     @classmethod
     def from_env(cls) -> Config:
-        return cls(
+        cfg = cls(
             deploy_env=setting("DEPLOY_ENV"),
             repository=setting("GITHUB_REPOSITORY"),
             deployed_sha=setting("DEPLOYED_SHA") or setting("GITHUB_SHA"),
@@ -103,6 +109,46 @@ class Config:
             alert_unmatched=flag("ALERT_UNMATCHED", default=True),
             announce_partial=flag("ANNOUNCE_PARTIAL", default=True),
             partial_tag=setting("PARTIAL_TAG_NAME", "partly-live"),
+            environments=parse_environments(setting("RELEASE_NOTES_ENVIRONMENTS")),
+        )
+        # The final environment's own settings are the defaults for everything else too: the
+        # digest, the PR suggestion, and which tasks count as released.
+        final = next((e for e in cfg.environments if e.final), None)
+        return cfg._with(final) if final else cfg
+
+    def _with(self, env: Environment) -> Config:
+        return replace(
+            self,
+            released_section=env.section or self.released_section,
+            channel=env.channel or self.channel,
+            posted_tag=env.tag or self.posted_tag,
+            marker_tag=env.marker or self.marker_tag,
+        )
+
+    def for_deploy(self) -> Config:
+        """The settings for the environment this deploy went to, from
+        RELEASE_NOTES_ENVIRONMENTS. A stage before the final one (such as stg) posts its
+        finished tasks headed "On <name>", moves them to its own section and tags them with
+        its own tag (so the final deploy announces them again), from its own git tag. It sends
+        no "no task" alerts (the final deploy does), and digest mode does not apply to it.
+
+        Without the list, or for an environment not in it, the settings stay as they are
+        (and skip_reason says whether the deploy is announced)."""
+        env = find_environment(self.environments, self.deploy_env)
+        if env is None:
+            return self
+        if env.final:
+            return replace(self._with(env), deploy_env="production")
+        return replace(
+            self,
+            stage=env.name,
+            label=env.label or f"On {env.name}",
+            released_section=env.section,
+            channel=env.channel or self.channel,
+            posted_tag=env.tag or f"{env.name}-noted",
+            marker_tag=env.marker or f"{env.name}-deployed",
+            alert_unmatched=False,
+            mode="deploy",
         )
 
 
@@ -124,8 +170,13 @@ def release_notes_mode() -> str:
     return mode
 
 
-def skip_reason(deploy_env: str) -> str | None:
-    """Why this deploy posts nothing because of its environment, or None for production."""
-    if deploy_env.lower() == "production":
+def skip_reason(cfg: Config) -> str | None:
+    """Why this deploy posts nothing because of its environment, or None when it is announced:
+    production, or an environment of RELEASE_NOTES_ENVIRONMENTS (after Config.for_deploy)."""
+    if cfg.deploy_env.lower() == "production" or cfg.stage:
         return None
-    return f"Skipping: release notes run only for production (DEPLOY_ENV={deploy_env or 'unset'})."
+    if cfg.environments:
+        names = ", ".join(n for e in cfg.environments for n in e.names)
+        return (f"Skipping: '{cfg.deploy_env or 'unset'}' is not in RELEASE_NOTES_ENVIRONMENTS "
+                f"({names}).")
+    return f"Skipping: release notes run only for production (DEPLOY_ENV={cfg.deploy_env or 'unset'})."

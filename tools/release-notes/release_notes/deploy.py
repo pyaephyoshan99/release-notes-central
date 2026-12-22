@@ -33,7 +33,8 @@ def run_init(cfg: Config, github: GitHub, dry_run: bool, log: Log = print) -> in
         log(f"DRY RUN: would set tag {cfg.marker_tag} to {sha[:7]} (now: {(current or 'none')[:7]}).")
         return 0
     github.set_tag(cfg.marker_tag, sha)
-    log(f"Set tag {cfg.marker_tag} to {sha[:7]}. The next production deploy posts from here.")
+    stage = cfg.stage or "production"
+    log(f"Set tag {cfg.marker_tag} to {sha[:7]}. The next {stage} deploy posts from here.")
     return 0
 
 
@@ -53,7 +54,7 @@ def run_deploy(
     A task linked only with "(part)" is not moved: it gets a comment that this part is live.
     Deployed pull requests left without a task are reported to the alert channel.
     """
-    reason = skip_reason(cfg.deploy_env)
+    reason = skip_reason(cfg)
     if reason:
         log(reason)
         return 0
@@ -168,8 +169,11 @@ def _announce(
     log: Log,
     partly: list[PartlyLive] = (),
 ) -> int:
-    """Deploy mode: post the tasks to Slack, then move and tag them, then move the marker."""
+    """Deploy mode: post the tasks to Slack, then move and tag them, then move the marker.
+    A deploy to an earlier stage (such as stg) does the same with its own settings, headed by
+    its label ("On stg")."""
     other_prs = unlinked if cfg.include_other_changes else []
+    stage = cfg.stage or "production"
     when = now.astimezone(ZoneInfo(cfg.timezone))
     partly = list(partly)
 
@@ -184,7 +188,7 @@ def _announce(
     count = sum(len(ts) for _, ts in groups)
     if dry_run:
         log(f"DRY RUN: would post {count} task(s) to {cfg.channel or '(no channel set)'}:\n")
-        log(format_plain(groups, other_prs, when, partly))
+        log(format_plain(groups, other_prs, when, partly, label=cfg.label))
         log("")
         if cfg.move_tasks:
             log(f"DRY RUN: would move them to '{cfg.released_section}' and tag them '{cfg.posted_tag}'.")
@@ -202,14 +206,14 @@ def _announce(
             problems.extend(update_asana(cfg, asana, batch.groups, log))
             updated.update(t.gid for t in batch.tasks)
 
-    batches = split_notes(groups, other_prs, partly, when)
+    batches = split_notes(groups, other_prs, partly, when, label=cfg.label)
     try:
         post_batches(slack, channel, batches, when, update, log)
     except ReleaseNotesError as e:
         raise ReleaseNotesError(
-            f"{e}. {cfg.marker_tag} was not moved, so the next production deploy posts what is "
+            f"{e}. {cfg.marker_tag} was not moved, so the next {stage} deploy posts what is "
             "missing (posted tasks are tagged, so they are not posted again)."
-            if updated else f"{e}. Nothing was changed, so the next production deploy will try again."
+            if updated else f"{e}. Nothing was changed, so the next {stage} deploy will try again."
         ) from None
     log(f"Posted {count} task(s) to Slack" + (f", and {len(partly)} partly live" if partly else "")
         + (f", in {len(batches)} messages." if len(batches) > 1 else "."))
@@ -276,12 +280,14 @@ def note_partial_releases(
     for gid, prs in partial_prs.items():
         for pr in prs:
             label = (labels or {}).get(pr.number, "")
+            where = f"on {cfg.stage}" if cfg.stage else "live in production"
             text = (
-                "Part of this task is live in production" + (f" ({label})" if label else "")
+                f"Part of this task is {where}" + (f" ({label})" if label else "")
                 + f": pull request #{pr.number} in "
                 f"{cfg.repository}: {pr.title}\n{pr.url}\n"
                 "It is marked as only part of the task, so the task stays where it is. It moves "
-                f"to '{cfg.released_section}' when a pull request that completes it is deployed."
+                f"to '{cfg.released_section}' when a pull request that completes it is deployed"
+                + (f" to {cfg.stage}." if cfg.stage else ".")
             )
             if dry_run:
                 log(f"DRY RUN: would comment on task {gid}: PR #{pr.number} is live (part).")
