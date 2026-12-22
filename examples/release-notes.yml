@@ -14,7 +14,7 @@ on:
         type: string
         required: false
       environment:
-        description: Where it was deployed. such as prd or stg. Announced if it is production or in RELEASE_NOTES_ENVIRONMENTS.
+        description: Where it was deployed, such as prd or stg. Announced if it is production or in RELEASE_NOTES_ENVIRONMENTS.
         type: string
         required: false
         default: production
