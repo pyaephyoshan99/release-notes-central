@@ -65,8 +65,17 @@ The repository needs **no** copy of the bot's code, and no Python.
 ## Changing the bot
 
 Open a pull request here; the Tests workflow must pass before merging. Once merged to `main`,
-the next run in every repository uses it. To try a change on one repository first, point that
-repository's `uses:` lines at the branch (`...@my-branch`) for a test run.
+the next run in every repository uses it.
+
+To try a change on one repository first, change **both** of these to the branch, for a test run:
+
+- on the branch, the `uses: pyaephyoshan99/release-notes-central@main` line in each of this
+  repository's three workflows, to `@my-branch`. These lines fetch the bot's Python code, so
+  without this change the test runs the branch's workflow files with `main`'s code;
+- in the test repository, its `uses:` lines, to `...@my-branch`.
+
+Put both back to `@main` before merging the branch: otherwise, once merged, every repository
+runs the code from that branch.
 
 The repositories call `@main`. To roll out changes in steps instead, tag a release (`v1`) and
 change `@main` to `@v1` in the callers **and** in the three `uses: ...release-notes-central@main`

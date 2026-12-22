@@ -66,9 +66,9 @@ So a task is announced twice: once when it reaches staging, and again when it re
 
 Settings on a line: `final` (exactly one line: the real release), `section` (required on every other line; the section must exist in each Asana project), `channel`, `tag` (default `<name>-noted`), `marker` (the git tag, default `<name>-deployed`), `label` (default `On <name>`). The final line uses the usual settings (`RELEASED_SECTION_NAME`, `POSTED_TAG_NAME`...) unless it sets its own. A mistake in the list (no `final`, a missing `section`, an unknown setting) stops the run with a message saying which line.
 
-## Weekly digest: many repositories, one message
+## Digest: many repositories, one message
 
-Instead of one Slack message per deploy, you can send one message a week (Thursday 21:00 Bangkok in the setup package; set by the `cron` line) with everything every repository released since the last one.
+Instead of one Slack message per deploy, you can send one message on a schedule (every day at 22:10 Bangkok in the example; set by the `cron` line) with everything every repository released since the last one.
 
 1. In **every repository** that deploys, set the variable `RELEASE_NOTES_MODE=digest`.
    A production deploy then only moves its tasks to "Released - Prd Deployed" in Asana. Nothing is posted.
@@ -79,7 +79,7 @@ Instead of one Slack message per deploy, you can send one message a week (Thursd
 Asana is the waiting list, so the repositories share nothing else, and the digest needs no access to them.
 A task moved to Released by hand is posted too. A failed post changes nothing, so the next digest posts the tasks.
 
-**To change the time,** edit the `cron` line in `release-notes-digest.yml`. Cron times are in UTC: `0 14 * * 4` is Thursday 14:00 UTC, which is 21:00 in Bangkok. Subtract 7 hours from Bangkok time.
+**To change the time,** edit the `cron` line in the calling repository's `release-notes-digest.yml` (the copy of [`examples/release-notes-digest.yml`](../../examples/release-notes-digest.yml)), not in this repository's reusable workflow. Cron times are in UTC; subtract 7 hours from Bangkok time. For example, `10 15 * * *` is every day at 15:10 UTC, which is 22:10 in Bangkok, and `0 14 * * 4` is Thursday 14:00 UTC, which is Thursday 21:00 in Bangkok.
 GitHub may start a scheduled run some minutes late, and runs schedules only from the default branch.
 To send the digest now, run the workflow by hand (Actions > Release notes digest > Run workflow).
 
@@ -110,7 +110,7 @@ With the secret `ANTHROPIC_API_KEY` set, a deployed PR that has **no** Asana lin
 1. The bot collects the PR's title, description, branch name, commit messages and changed file names.
 2. It lists the candidate tasks: the open tasks of `ASANA_PROJECTS` (and those completed in the last 60 days) that are not in "Released - Prd Deployed" and not tagged `release-noted`.
 3. One request to Claude (`claude-opus-5-5`) per deploy matches all such PRs, with a confidence (high, medium, low or none) and a one-line reason. It can only choose tasks from the candidate list.
-4. Matches at `AI_MIN_CONFIDENCE` (default `high`) or above are used exactly like a pasted link: the task is moved, and posted (now, or in the weekly digest). Lower ones are only written to the run's log.
+4. Matches at `AI_MIN_CONFIDENCE` (default `high`) or above are used exactly like a pasted link: the task is moved, and posted (now, or in the next digest). Lower ones are only written to the run's log.
 5. Each task linked by AI gets an Asana comment naming the PR, the confidence and the reason, so a wrong match is easy to spot and undo.
 
 A pasted link always wins: those PRs are not sent to the AI. If the Claude request fails, the run stops before changing anything and alerts, so the next deploy tries again; set `AI_MATCHING=false` to turn AI matching off.
@@ -191,7 +191,7 @@ python -m release_notes --suggest 42       # print the suggestion for PR #42 (wi
 | `ANTHROPIC_API_KEY` | secret | Optional. Turns on AI matching of PRs without an Asana link. From the Claude Console (API keys) |
 | `AI_MIN_CONFIDENCE` | variable | `high` (default), `medium` or `low`: the lowest AI confidence that links a PR |
 | `AI_MATCHING` | variable | `false` turns AI matching off without removing the key |
-| `RELEASE_NOTES_MODE` | variable | `deploy` (default): post on every production deploy. `digest`: deploys only move tasks; the weekly digest posts them |
+| `RELEASE_NOTES_MODE` | variable | `deploy` (default): post on every production deploy. `digest`: deploys only move tasks; the scheduled digest posts them |
 | `MOVE_TASKS` | variable | In the workflow `true` by default; set `false` to post without changing Asana at all (no moves, tags or comments). Digest mode needs `true` |
 | `ANNOUNCE_PARTIAL` | variable | `false` to leave PRs marked "only part" of a task out of the Slack message (default on: listed under "Partly live") |
 | `PARTIAL_TAG_NAME` | variable | Digest mode: the Asana tag on tasks waiting to be listed as partly live (default `partly-live`) |
